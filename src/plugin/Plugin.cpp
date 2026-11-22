@@ -76,6 +76,9 @@ UINT_PTR g_outlineTimer = 0;
 HICON g_lightIcon = nullptr;
 HICON g_darkIcon = nullptr;
 HBITMAP g_toolbarBitmap = nullptr;
+HICON g_outlineLightIcon = nullptr;
+HICON g_outlineDarkIcon = nullptr;
+HBITMAP g_outlineToolbarBitmap = nullptr;
 bool g_initialized = false;
 bool g_scintillaSubclassed = false;
 bool g_swallowNextTabChar = false;
@@ -736,6 +739,27 @@ void AddToolbarIcon() {
         reinterpret_cast<LPARAM>(&icons));
 }
 
+void AddOutlineToolbarIcon() {
+    if (g_outlineToolbarBitmap == nullptr) {
+        g_outlineToolbarBitmap = nmf::CreateOutlineToolbarBitmap();
+    }
+    if (g_outlineLightIcon == nullptr) {
+        g_outlineLightIcon = nmf::CreateOutlineToolbarIcon(false);
+    }
+    if (g_outlineDarkIcon == nullptr) {
+        g_outlineDarkIcon = nmf::CreateOutlineToolbarIcon(true);
+    }
+    nmf::npp::ToolbarIconsWithDarkMode icons{};
+    icons.hToolbarBmp = g_outlineToolbarBitmap;
+    icons.hToolbarIcon = g_outlineLightIcon;
+    icons.hToolbarIconDarkMode = g_outlineDarkIcon;
+    ::SendMessage(
+        g_nppData._nppHandle,
+        nmf::npp::NPPM_ADDTOOLBARICON_FORDARKMODE,
+        static_cast<WPARAM>(g_funcItems[kOutlineIndex]._cmdID),
+        reinterpret_cast<LPARAM>(&icons));
+}
+
 void NotifyDocumentChanged() {
     EnsureInitialized();
     g_features.NotifyDocumentChanged(ActiveDocument());
@@ -871,6 +895,18 @@ void Shutdown() {
         ::DeleteObject(g_toolbarBitmap);
         g_toolbarBitmap = nullptr;
     }
+    if (g_outlineLightIcon != nullptr) {
+        ::DestroyIcon(g_outlineLightIcon);
+        g_outlineLightIcon = nullptr;
+    }
+    if (g_outlineDarkIcon != nullptr) {
+        ::DestroyIcon(g_outlineDarkIcon);
+        g_outlineDarkIcon = nullptr;
+    }
+    if (g_outlineToolbarBitmap != nullptr) {
+        ::DeleteObject(g_outlineToolbarBitmap);
+        g_outlineToolbarBitmap = nullptr;
+    }
     g_markdownFeature = nullptr;
     g_settingsStore.reset();
 }
@@ -907,6 +943,7 @@ extern "C" __declspec(dllexport) void beNotified(nmf::npp::SCNotification* notif
             break;
         case nmf::npp::NPPN_TBMODIFICATION:
             AddToolbarIcon();
+            AddOutlineToolbarIcon();
             break;
         case nmf::npp::NPPN_BUFFERACTIVATED:
         case nmf::npp::NPPN_LANGCHANGED:

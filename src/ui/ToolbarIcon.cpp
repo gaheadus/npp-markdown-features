@@ -5,7 +5,48 @@
 namespace nmf {
 namespace {
 
-HICON CreateIconFromPixels(COLORREF foreground, COLORREF background) {
+struct Stroke {
+    int x1;
+    int y1;
+    int x2;
+    int y2;
+};
+
+struct Glyph {
+    std::array<Stroke, 4> strokes;
+    int penWidth;
+};
+
+void DrawStrokes(HDC dc, COLORREF foreground, const Glyph& glyph) {
+    HPEN fgPen = ::CreatePen(PS_SOLID, glyph.penWidth, foreground);
+    auto* oldPen = static_cast<HPEN>(::SelectObject(dc, fgPen));
+    for (const Stroke& stroke : glyph.strokes) {
+        ::MoveToEx(dc, stroke.x1, stroke.y1, nullptr);
+        ::LineTo(dc, stroke.x2, stroke.y2);
+    }
+    ::SelectObject(dc, oldPen);
+    ::DeleteObject(fgPen);
+}
+
+constexpr std::array<Stroke, 4> kRenderedViewStrokes{{
+    {4, 3, 4, 13},
+    {4, 3, 8, 9},
+    {8, 9, 12, 3},
+    {12, 3, 12, 13},
+}};
+
+constexpr std::array<Stroke, 4> kOutlineStrokes{{
+    {4, 2, 4, 14},
+    {6, 4, 13, 4},
+    {6, 8, 11, 8},
+    {6, 12, 13, 12},
+}};
+
+constexpr Glyph kRenderedViewGlyph{kRenderedViewStrokes, 2};
+
+constexpr Glyph kOutlineGlyph{kOutlineStrokes, 1};
+
+HICON CreateIconFromPixels(COLORREF foreground, COLORREF background, const Glyph& glyph) {
     constexpr int size = 16;
     HDC screen = ::GetDC(nullptr);
     HDC colorDc = ::CreateCompatibleDC(screen);
@@ -20,17 +61,7 @@ HICON CreateIconFromPixels(COLORREF foreground, COLORREF background) {
     ::FillRect(colorDc, &rect, bg);
     ::DeleteObject(bg);
 
-    HPEN fgPen = ::CreatePen(PS_SOLID, 2, foreground);
-    auto* oldPen = static_cast<HPEN>(::SelectObject(colorDc, fgPen));
-    ::MoveToEx(colorDc, 4, 3, nullptr);
-    ::LineTo(colorDc, 4, 13);
-    ::MoveToEx(colorDc, 4, 3, nullptr);
-    ::LineTo(colorDc, 8, 9);
-    ::LineTo(colorDc, 12, 3);
-    ::MoveToEx(colorDc, 12, 3, nullptr);
-    ::LineTo(colorDc, 12, 13);
-    ::SelectObject(colorDc, oldPen);
-    ::DeleteObject(fgPen);
+    DrawStrokes(colorDc, foreground, glyph);
 
     ::PatBlt(maskDc, 0, 0, size, size, WHITENESS);
     for (int y = 1; y < 15; ++y) {
@@ -55,7 +86,7 @@ HICON CreateIconFromPixels(COLORREF foreground, COLORREF background) {
     return icon;
 }
 
-HBITMAP CreateBitmapFromPixels(COLORREF foreground, COLORREF background) {
+HBITMAP CreateBitmapFromPixels(COLORREF foreground, COLORREF background, const Glyph& glyph) {
     constexpr int size = 16;
     HDC screen = ::GetDC(nullptr);
     HDC dc = ::CreateCompatibleDC(screen);
@@ -73,17 +104,7 @@ HBITMAP CreateBitmapFromPixels(COLORREF foreground, COLORREF background) {
     ::SelectObject(dc, oldPen);
     ::DeleteObject(borderPen);
 
-    HPEN fgPen = ::CreatePen(PS_SOLID, 2, foreground);
-    oldPen = static_cast<HPEN>(::SelectObject(dc, fgPen));
-    ::MoveToEx(dc, 4, 3, nullptr);
-    ::LineTo(dc, 4, 13);
-    ::MoveToEx(dc, 4, 3, nullptr);
-    ::LineTo(dc, 8, 9);
-    ::LineTo(dc, 12, 3);
-    ::MoveToEx(dc, 12, 3, nullptr);
-    ::LineTo(dc, 12, 13);
-    ::SelectObject(dc, oldPen);
-    ::DeleteObject(fgPen);
+    DrawStrokes(dc, foreground, glyph);
 
     ::SelectObject(dc, oldBitmap);
     ::DeleteDC(dc);
@@ -94,11 +115,19 @@ HBITMAP CreateBitmapFromPixels(COLORREF foreground, COLORREF background) {
 }  // namespace
 
 HICON CreateToolbarIcon(bool darkMode) {
-    return CreateIconFromPixels(darkMode ? RGB(245, 245, 245) : RGB(20, 70, 140), darkMode ? RGB(38, 38, 38) : RGB(255, 255, 255));
+    return CreateIconFromPixels(darkMode ? RGB(245, 245, 245) : RGB(20, 70, 140), darkMode ? RGB(38, 38, 38) : RGB(255, 255, 255), kRenderedViewGlyph);
 }
 
 HBITMAP CreateToolbarBitmap() {
-    return CreateBitmapFromPixels(RGB(20, 70, 140), RGB(255, 255, 255));
+    return CreateBitmapFromPixels(RGB(20, 70, 140), RGB(255, 255, 255), kRenderedViewGlyph);
+}
+
+HICON CreateOutlineToolbarIcon(bool darkMode) {
+    return CreateIconFromPixels(darkMode ? RGB(245, 245, 245) : RGB(20, 70, 140), darkMode ? RGB(38, 38, 38) : RGB(255, 255, 255), kOutlineGlyph);
+}
+
+HBITMAP CreateOutlineToolbarBitmap() {
+    return CreateBitmapFromPixels(RGB(20, 70, 140), RGB(255, 255, 255), kOutlineGlyph);
 }
 
 }  // namespace nmf

@@ -31,6 +31,17 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(cmark-gfm nlohmann_json)
 
+# cmark-gfm builds with /WX, so the C4819 warning MSVC raises for UTF-8
+# sources read in a legacy code page would fail the build. It sets its flags
+# through CMAKE_C_FLAGS, so this must come after FetchContent.
+if(MSVC)
+  foreach(cmark_target libcmark-gfm_static libcmark-gfm-extensions_static)
+    if(TARGET ${cmark_target})
+      target_compile_options(${cmark_target} PRIVATE /utf-8)
+    endif()
+  endforeach()
+endif()
+
 set(WEBVIEW2_VERSION "1.0.4022.49" CACHE STRING "Microsoft.Web.WebView2 NuGet version")
 set(WEBVIEW2_NUGET_DIR "${CMAKE_BINARY_DIR}/_deps/nuget")
 set(WEBVIEW2_PACKAGE_DIR "${WEBVIEW2_NUGET_DIR}/Microsoft.Web.WebView2")
@@ -38,14 +49,22 @@ set(WEBVIEW2_INCLUDE_DIR "${WEBVIEW2_PACKAGE_DIR}/build/native/include")
 set(WEBVIEW2_LOADER_LIB "${WEBVIEW2_PACKAGE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 
 if(NOT EXISTS "${WEBVIEW2_INCLUDE_DIR}/WebView2.h" OR NOT EXISTS "${WEBVIEW2_LOADER_LIB}")
-  find_program(NUGET_EXE nuget REQUIRED)
-  execute_process(
-    COMMAND "${NUGET_EXE}" install Microsoft.Web.WebView2 -Version ${WEBVIEW2_VERSION} -OutputDirectory "${WEBVIEW2_NUGET_DIR}" -ExcludeVersion -NonInteractive
-    RESULT_VARIABLE WEBVIEW2_NUGET_RESULT
+  # The WebView2 package has no dependencies, so the .nupkg can be fetched
+  # and unpacked directly, without depending on nuget.exe.
+  set(WEBVIEW2_NUPKG_URL "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${WEBVIEW2_VERSION}/microsoft.web.webview2.${WEBVIEW2_VERSION}.nupkg")
+  set(WEBVIEW2_NUPKG_PATH "${WEBVIEW2_NUGET_DIR}/microsoft.web.webview2.${WEBVIEW2_VERSION}.nupkg")
+  message(STATUS "Downloading ${WEBVIEW2_NUPKG_URL}")
+  file(MAKE_DIRECTORY "${WEBVIEW2_NUGET_DIR}")
+  file(DOWNLOAD "${WEBVIEW2_NUPKG_URL}" "${WEBVIEW2_NUPKG_PATH}"
+    STATUS WEBVIEW2_DOWNLOAD_STATUS
+    TLS_VERIFY ON
   )
-  if(NOT WEBVIEW2_NUGET_RESULT EQUAL 0)
-    message(FATAL_ERROR "Failed to install Microsoft.Web.WebView2 ${WEBVIEW2_VERSION} with NuGet.")
+  list(GET WEBVIEW2_DOWNLOAD_STATUS 0 WEBVIEW2_DOWNLOAD_CODE)
+  if(NOT WEBVIEW2_DOWNLOAD_CODE EQUAL 0)
+    list(GET WEBVIEW2_DOWNLOAD_STATUS 1 WEBVIEW2_DOWNLOAD_MESSAGE)
+    message(FATAL_ERROR "Failed to download the WebView2 package: ${WEBVIEW2_DOWNLOAD_MESSAGE}")
   endif()
+  file(ARCHIVE_EXTRACT INPUT "${WEBVIEW2_NUPKG_PATH}" DESTINATION "${WEBVIEW2_PACKAGE_DIR}")
 endif()
 
 if(NOT EXISTS "${WEBVIEW2_INCLUDE_DIR}/WebView2.h")

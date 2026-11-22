@@ -7,4 +7,7 @@ namespace nmf {
 HICON CreateToolbarIcon(bool darkMode);
 HBITMAP CreateToolbarBitmap();
 
+HICON CreateOutlineToolbarIcon(bool darkMode);
+HBITMAP CreateOutlineToolbarBitmap();
+
 }  // namespace nmf
