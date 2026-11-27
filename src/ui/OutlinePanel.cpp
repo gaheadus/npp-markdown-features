@@ -15,6 +15,7 @@ constexpr wchar_t kPanelClass[] = L"NppMarkdownFeaturesOutlinePanel";
 constexpr wchar_t kPanelTitle[] = L"Markdown Outline";
 constexpr wchar_t kModuleName[] = L"NppMarkdownFeatures.dll";
 constexpr UINT_PTR kFilterId = 100;
+constexpr UINT_PTR kClearId = 101;
 constexpr UINT kCueBannerMessage = 0x1501;  // EM_SETCUEBANNER
 
 void RegisterPanelClass() {
@@ -47,6 +48,24 @@ std::wstring ToLowerCopy(std::wstring value) {
         ch = static_cast<wchar_t>(std::towlower(ch));
     }
     return value;
+}
+
+void DrawCloseGlyph(HDC dc, const RECT& rect, COLORREF color) {
+    // A small "x" centred inside the given rectangle.
+    const int size = (rect.right - rect.left) / 2;
+    if (size <= 2) {
+        return;
+    }
+    const int cx = (rect.left + rect.right) / 2;
+    const int cy = (rect.top + rect.bottom) / 2;
+    HPEN pen = ::CreatePen(PS_SOLID, 1, color);
+    auto* oldPen = static_cast<HPEN>(::SelectObject(dc, pen));
+    ::MoveToEx(dc, cx - size / 2, cy - size / 2, nullptr);
+    ::LineTo(dc, cx + size / 2, cy + size / 2);
+    ::MoveToEx(dc, cx + size / 2, cy - size / 2, nullptr);
+    ::LineTo(dc, cx - size / 2, cy + size / 2);
+    ::SelectObject(dc, oldPen);
+    ::DeleteObject(pen);
 }
 
 }  // namespace
@@ -167,6 +186,7 @@ void OutlinePanel::Destroy() {
         panel_ = nullptr;
         filter_ = nullptr;
         tree_ = nullptr;
+        clearButton_ = nullptr;
     }
     if (font_ != nullptr) {
         ::DeleteObject(font_);
@@ -190,7 +210,22 @@ void OutlinePanel::Layout() {
     const int filterHeight = ::MulDiv(22, dpi, 96);
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
-    ::MoveWindow(filter_, margin, margin, width - 2 * margin, filterHeight, TRUE);
+    // The clear button sits on the right hand side of the filter box. It gets its
+    // own slot so it never overlaps the edit control, whose repaint would
+    // otherwise erase the glyph.
+    const int clearSize = ::MulDiv(16, dpi, 96);
+    const int clearVisible = clearButton_ != nullptr && ::IsWindowVisible(clearButton_) ? clearSize : 0;
+    const int filterWidth = width - 2 * margin - clearVisible;
+    ::MoveWindow(filter_, margin, margin, filterWidth, filterHeight, TRUE);
+    if (clearButton_ != nullptr) {
+        ::MoveWindow(
+            clearButton_,
+            margin + filterWidth,
+            margin,
+            clearSize,
+            filterHeight,
+            TRUE);
+    }
     ::MoveWindow(tree_, margin, margin * 2 + filterHeight, width - 2 * margin, height - filterHeight - 3 * margin, TRUE);
 }
 
@@ -292,11 +327,62 @@ void OutlinePanel::OnFilterChanged() {
     std::wstring text(static_cast<size_t>(length) + 1, L'\0');
     ::GetWindowText(filter_, text.data(), length + 1);
     text.resize(static_cast<size_t>(length));
+    UpdateClearButtonVisibility(text);
     if (text == filterText_) {
         return;
     }
     filterText_ = std::move(text);
     RebuildTree();
+}
+
+void OutlinePanel::ClearFilter() {
+    if (filter_ == nullptr) {
+        return;
+    }
+    // Setting the text triggers EN_CHANGE, which refreshes the filter and the button.
+    ::SetWindowText(filter_, L"");
+    if (filterText_.empty()) {
+        UpdateClearButtonVisibility(std::wstring{});
+        RebuildTree();
+    }
+}
+
+void OutlinePanel::UpdateClearButtonVisibility(const std::wstring& text) {
+    if (clearButton_ == nullptr) {
+        return;
+    }
+    const bool show = !text.empty();
+    const bool wasVisible = ::IsWindowVisible(clearButton_) != FALSE;
+    if (show) {
+        ::ShowWindow(clearButton_, SW_SHOW);
+    } else {
+        ::ShowWindow(clearButton_, SW_HIDE);
+    }
+    ::InvalidateRect(clearButton_, nullptr, TRUE);
+    if (show != wasVisible) {
+        // The button takes its own space, so the filter box has to be resized.
+        Layout();
+    }
+}
+
+void OutlinePanel::DrawClearButton(const DRAWITEMSTRUCT& drawItem) {
+    if (clearButton_ == nullptr) {
+        return;
+    }
+    HDC dc = drawItem.hDC;
+    RECT rect = drawItem.rcItem;
+    const COLORREF background = GetSysColor(COLOR_WINDOW);
+    const COLORREF foreground = GetSysColor(COLOR_WINDOWTEXT);
+    HBRUSH brush = ::CreateSolidBrush(background);
+    ::FillRect(dc, &rect, brush);
+    ::DeleteObject(brush);
+    if (drawItem.itemState & ODS_SELECTED) {
+        // A slightly different background while the button is pressed.
+        HBRUSH hot = ::CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+        ::FillRect(dc, &rect, hot);
+        ::DeleteObject(hot);
+    }
+    DrawCloseGlyph(dc, rect, foreground);
 }
 
 LRESULT OutlinePanel::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -323,11 +409,22 @@ LRESULT OutlinePanel::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPAR
                 nullptr,
                 ::GetModuleHandle(nullptr),
                 nullptr);
+            clearButton_ = ::CreateWindowEx(
+                0,
+                L"BUTTON",
+                L"",
+                WS_CHILD | WS_TABSTOP | BS_OWNERDRAW,
+                0, 0, 16, 22,
+                hwnd,
+                reinterpret_cast<HMENU>(kClearId),
+                ::GetModuleHandle(nullptr),
+                nullptr);
             if (font_ != nullptr) {
                 ::SendMessage(filter_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
                 ::SendMessage(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
             }
             ::SendMessage(filter_, kCueBannerMessage, TRUE, reinterpret_cast<LPARAM>(L"Filter headings"));
+            UpdateClearButtonVisibility(std::wstring{});
             return 0;
         }
         case WM_SIZE:
@@ -338,7 +435,19 @@ LRESULT OutlinePanel::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPAR
                 OnFilterChanged();
                 return 0;
             }
+            if (reinterpret_cast<HWND>(lParam) == clearButton_ && HIWORD(wParam) == BN_CLICKED) {
+                ClearFilter();
+                return 0;
+            }
             break;
+        case WM_DRAWITEM: {
+            const auto* drawItem = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+            if (drawItem != nullptr && drawItem->CtlType == ODT_BUTTON && drawItem->hwndItem == clearButton_) {
+                DrawClearButton(*drawItem);
+                return TRUE;
+            }
+            break;
+        }
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<NMHDR*>(lParam);
             if (header == nullptr) {

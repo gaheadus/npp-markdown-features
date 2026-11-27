@@ -43,12 +43,16 @@ private:
     void RebuildTree();
     void JumpToTreeItem(HTREEITEM item);
     void OnFilterChanged();
+    void ClearFilter();
+    void UpdateClearButtonVisibility(const std::wstring& text);
+    void DrawClearButton(const DRAWITEMSTRUCT& drawItem);
     LRESULT HandleMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 
     HWND npp_{};
     HWND panel_{};
     HWND filter_{};
     HWND tree_{};
+    HWND clearButton_{};
     HFONT font_{};
     int commandIndex_{-1};
     bool registered_{false};
